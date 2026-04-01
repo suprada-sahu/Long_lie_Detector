@@ -1,0 +1,16 @@
+# Core web framework
+flask>=3.0,<4.0
+
+# Computer vision
+opencv-python>=4.9,<5.0
+numpy>=1.26,<2.0
+
+# Supabase Python client (optional – not needed in MOCK_MODE)
+supabase>=2.4,<3.0
+
+# Environment variable loading
+python-dotenv>=1.0,<2.0
+
+# Optional – MediaPipe for more accurate pose detection (heavier install)
+# Uncomment if you want to replace the heuristic detector with MediaPipe
+# mediapipe>=0.10,<0.11

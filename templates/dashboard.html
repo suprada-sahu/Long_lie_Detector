@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SafeWatch — Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="nav-brand">
+    <span class="brand-dot"></span>
+    <span class="brand-name">SafeWatch</span>
+  </div>
+  <div class="nav-links">
+    <a href="/" class="nav-link">How it Works</a>
+    <a href="/dashboard" class="nav-link active">Dashboard</a>
+    {% if mock_mode %}
+    <span class="badge-mock">Demo Mode</span>
+    {% endif %}
+  </div>
+</nav>
+
+<main class="dash-main">
+
+  <div class="dash-header">
+    <div>
+      <h1 class="dash-title">Caregiver Analytics</h1>
+      <p class="dash-sub">Long-lie event summary &mdash; Resident 001</p>
+    </div>
+    <div class="dash-refresh">
+      <button class="btn btn-ghost btn-sm" onclick="location.reload()">↺ Refresh</button>
+    </div>
+  </div>
+
+  <!-- KPI Cards -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Alerts</div>
+      <div class="kpi-value">{{ kpis.total_alerts }}</div>
+      <div class="kpi-sub">all time</div>
+    </div>
+    <div class="kpi-card kpi-card--warn">
+      <div class="kpi-label">Active Alerts</div>
+      <div class="kpi-value">{{ kpis.active_alerts }}</div>
+      <div class="kpi-sub">need attention</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Avg Duration</div>
+      <div class="kpi-value">{{ kpis.average_duration }}<span class="kpi-unit">s</span></div>
+      <div class="kpi-sub">per event</div>
+    </div>
+    <div class="kpi-card kpi-card--danger">
+      <div class="kpi-label">Max Duration</div>
+      <div class="kpi-value">{{ kpis.max_duration | int }}<span class="kpi-unit">s</span></div>
+      <div class="kpi-sub">longest event</div>
+    </div>
+  </div>
+
+  <!-- Charts row 1 -->
+  <div class="chart-grid">
+    <div class="chart-card chart-card--wide">
+      <div class="chart-title">Incidents Over Time</div>
+      <canvas id="chartTimeline" height="100"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Severity Distribution</div>
+      <canvas id="chartSeverity" height="200"></canvas>
+    </div>
+  </div>
+
+  <!-- Charts row 2 -->
+  <div class="chart-grid">
+    <div class="chart-card">
+      <div class="chart-title">Alerts by Zone</div>
+      <canvas id="chartZone" height="200"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Avg Duration by Zone (s)</div>
+      <canvas id="chartZoneDur" height="200"></canvas>
+    </div>
+  </div>
+
+  <!-- Event table -->
+  <div class="table-card">
+    <div class="chart-title">Recent Events</div>
+    <div class="table-scroll">
+      <table class="evt-table">
+        <thead>
+          <tr>
+            <th>Event ID</th>
+            <th>Started</th>
+            <th>Duration</th>
+            <th>Severity</th>
+            <th>Zone</th>
+            <th>Status</th>
+            <th>Posture</th>
+            <th>Motion</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in events %}
+          <tr>
+            <td class="mono">{{ e.event_id[:8] }}…</td>
+            <td>{{ e.timestamp_start[:16] | replace("T"," ") }}</td>
+            <td>{{ e.duration_seconds }}s</td>
+            <td>
+              <span class="sev-badge sev-{{ e.severity }}">{{ e.severity }}</span>
+            </td>
+            <td>{{ e.zone | replace("_"," ") | title }}</td>
+            <td>
+              <span class="status-badge status-{{ e.status }}">{{ e.status }}</span>
+            </td>
+            <td>{{ "%.2f" | format(e.posture_score | float) }}</td>
+            <td>{{ "%.1f" | format(e.movement_score | float) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<footer class="footer">
+  <p>SafeWatch Prototype &mdash; Demo data only, not for clinical use</p>
+</footer>
+
+<script>
+// Inject chart data from Flask
+const DATA = {{ chart_data | safe }};
+
+const PALETTE = {
+  accent   : '#4f9cf9',
+  warn     : '#f59e0b',
+  danger   : '#ef4444',
+  success  : '#22c55e',
+  muted    : '#64748b',
+};
+
+const defaults = {
+  font      : { family: 'DM Sans', size: 13 },
+  color     : '#94a3b8',
+  borderColor: 'rgba(255,255,255,0.06)',
+};
+Chart.defaults.font.family = defaults.font.family;
+Chart.defaults.color = defaults.color;
+
+function makeGradient(ctx, color) {
+  const g = ctx.createLinearGradient(0, 0, 0, 220);
+  g.addColorStop(0, color + 'aa');
+  g.addColorStop(1, color + '11');
+  return g;
+}
+
+// ── Timeline chart ─────────────────────────────────────────────────────────
+(function() {
+  const ctx = document.getElementById('chartTimeline').getContext('2d');
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: DATA.incidents_over_time.labels,
+      datasets: [{
+        label: 'Incidents',
+        data : DATA.incidents_over_time.values,
+        fill : true,
+        backgroundColor: makeGradient(ctx, PALETTE.accent),
+        borderColor: PALETTE.accent,
+        borderWidth: 2,
+        tension: 0.4,
+        pointBackgroundColor: PALETTE.accent,
+        pointRadius: 4,
+      }]
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: defaults.borderColor } },
+        y: { grid: { color: defaults.borderColor }, beginAtZero: true, ticks: { stepSize: 1 } }
+      }
+    }
+  });
+})();
+
+// ── Severity doughnut ──────────────────────────────────────────────────────
+(function() {
+  const ctx = document.getElementById('chartSeverity').getContext('2d');
+  new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: DATA.severity_distribution.labels,
+      datasets: [{
+        data: DATA.severity_distribution.values,
+        backgroundColor: [PALETTE.success, PALETTE.warn, PALETTE.danger],
+        borderColor: '#0f172a',
+        borderWidth: 3,
+      }]
+    },
+    options: {
+      cutout: '65%',
+      plugins: { legend: { position: 'bottom' } }
+    }
+  });
+})();
+
+// ── Zone bar ───────────────────────────────────────────────────────────────
+(function() {
+  const ctx = document.getElementById('chartZone').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: DATA.zone_distribution.labels.map(l => l.replace(/_/g,' ')),
+      datasets: [{
+        label: 'Alerts',
+        data : DATA.zone_distribution.values,
+        backgroundColor: PALETTE.accent + 'cc',
+        borderColor: PALETTE.accent,
+        borderWidth: 1,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: defaults.borderColor } },
+        y: { grid: { color: defaults.borderColor }, beginAtZero: true }
+      }
+    }
+  });
+})();
+
+// ── Zone avg duration bar ──────────────────────────────────────────────────
+(function() {
+  const ctx = document.getElementById('chartZoneDur').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: DATA.avg_duration_by_zone.labels.map(l => l.replace(/_/g,' ')),
+      datasets: [{
+        label: 'Avg Duration (s)',
+        data : DATA.avg_duration_by_zone.values,
+        backgroundColor: PALETTE.warn + 'cc',
+        borderColor: PALETTE.warn,
+        borderWidth: 1,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: defaults.borderColor } },
+        y: { grid: { color: defaults.borderColor }, beginAtZero: true }
+      }
+    }
+  });
+})();
+</script>
+
+</body>
+</html>
